@@ -174,14 +174,6 @@
       return url.toString();
     }
 
-    function navigateReturn(targetUrl) {
-      try {
-        location.replace(targetUrl);
-      } catch (e) {
-        location.href = targetUrl;
-      }
-    }
-
     function extractItemId(rawText) {
       const text = String(rawText || "").trim();
 
@@ -244,7 +236,7 @@
         statusEl.textContent = "読み取り完了。元の画面へ戻ります...";
         const targetUrl = buildReturnUrl(itemId);
         setTimeout(() => {
-          navigateReturn(targetUrl);
+          location.href = targetUrl;
         }, 300);
       } else {
         statusEl.textContent = "読み取り完了（戻り先未指定。コピーして利用できます）";
@@ -264,7 +256,7 @@
         btnStart.disabled = true;
         btnStop.disabled = false;
       } catch (err) {
-        statusEl.textContent = "カメラを起動できませんでした。許可を確認して「スキャン開始」を押してください。";
+        alert("カメラの起動に失敗しました。HTTPS環境で開き、カメラの許可を確認してください。\n" + err);
       }
     });
 
@@ -281,28 +273,16 @@
         btnCopy.textContent = "コピー済";
         setTimeout(() => { btnCopy.textContent = "コピー"; }, 1200);
       } catch (err) {
-        statusEl.textContent = "コピーできませんでした";
+        alert("コピーに失敗しました");
       }
     });
 
     btnReturn.addEventListener("click", async () => {
       await stopScannerSafe();
       const id = (latestItemId || itemIdEl.textContent || "").trim();
-      navigateReturn(buildReturnUrl(id));
-    });
-
-    window.addEventListener("pagehide", () => {
-      stopScannerSafe();
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        stopScannerSafe();
-      }
+      location.href = buildReturnUrl(id);
     });
   </script>
 </body>
 </html>
-```[cite: 3]
-
-GitHubの `QRカメラ.html` にそのまま上書きコミットして、1往復試してみてください[cite: 3]。
+```[cite: 1, 2, 3]
