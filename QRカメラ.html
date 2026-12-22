@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>物品QRスキャナー</title>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #f5f5f7;
+      color: #1d1d1f;
+      text-align: center;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 8px 0 16px;
+    }
+    #reader {
+      width: 100%;
+      max-width: 400px;
+      margin: 0 auto 16px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+    }
+    .result-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px 16px;
+      max-width: 400px;
+      margin: 0 auto 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .label {
+      font-size: 13px;
+      color: #6e6e73;
+      margin-bottom: 6px;
+    }
+    #item-id {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #0071e3;
+      word-break: break-all;
+      min-height: 40px;
+    }
+    .status {
+      font-size: 13px;
+      color: #0f766e;
+      font-weight: 600;
+      margin-top: 8px;
+      min-height: 18px;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      max-width: 400px;
+      margin: 0 auto 12px;
+    }
+    button {
+      flex: 1;
+      padding: 12px 14px;
+      font-size: 15px;
+      font-weight: 600;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    #btn-start  { background: #0071e3; color: #fff; }
+    #btn-stop   { background: #e5e5ea; color: #1d1d1f; }
+    #btn-copy   { background: #34c759; color: #fff; }
+    #btn-return { background: #0f766e; color: #fff; max-width: 400px; width: 100%; margin: 0 auto 16px; display: block; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #history {
+      max-width: 400px;
+      margin: 0 auto;
+      text-align: left;
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    #history h2 {
+      font-size: 14px;
+      color: #6e6e73;
+      margin: 0 0 8px;
+    }
+    #history-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      font-size: 14px;
+    }
+    #history-list li {
+      padding: 6px 0;
+      border-bottom: 1px solid #f0f0f0;
+      display: flex;
+      justify-content: space-between;
+    }
+    #history-list li:last-child { border-bottom: none; }
+    .time { color: #8e8e93; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>物品QRスキャナー</h1>
+
+  <div id="reader"></div>
+
+  <div class="result-card">
+    <div class="label">物品番号</div>
+    <div id="item-id">---</div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="actions">
+    <button id="btn-start" type="button">スキャン開始</button>
+    <button id="btn-stop" type="button" disabled>停止</button>
+    <button id="btn-copy" type="button" disabled>コピー</button>
+  </div>
+
+  <button id="btn-return" type="button">元の画面へ戻る</button>
+
+  <div id="history">
+    <h2>読み取り履歴</h2>
+    <ul id="history-list"></ul>
+  </div>
+
+  <script>
+    const FALLBACK_RETURN_URL = "https://script.google.com/macros/s/AKfycbyFVAmeWGXqmO_yp1JNYRZxSxaAeUZnSOZc2U5SrjoH14K8kTU1i28Lsu_Zq8jMr5bd/exec";
+    const html5QrCode = new Html5Qrcode("reader");
+    const itemIdEl    = document.getElementById("item-id");
+    const statusEl    = document.getElementById("status");
+    const btnStart    = document.getElementById("btn-start");
+    const btnStop     = document.getElementById("btn-stop");
+    const btnCopy     = document.getElementById("btn-copy");
+    const btnReturn   = document.getElementById("btn-return");
+    const historyList = document.getElementById("history-list");
+
+    const params = new URLSearchParams(location.search);
+    const rawReturnUrl = params.get("return") || "";
+
+    let lastCode = "";
+    let lastTime = 0;
+    let isRunning = false;
+    let latestItemId = "";
+
+    function getSafeReturnUrl(raw) {
+      if (!raw) return "";
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          return parsed.toString();
+        }
+      } catch (e) {}
+      return "";
+    }
+
+    const safeReturnUrl = getSafeReturnUrl(rawReturnUrl);
+
+    function buildReturnUrl(itemId) {
+      const base = safeReturnUrl || FALLBACK_RETURN_URL;
+      const url = new URL(base);
+      const cleanId = String(itemId || "").trim();
+      if (cleanId && cleanId !== "---") {
+        url.searchParams.set("id", cleanId);
+      }
+      return url.toString();
+    }
+
+    function extractItemId(rawText) {
+      const text = String(rawText || "").trim();
+
+      if (text.startsWith("{")) {
+        try {
+          const obj = JSON.parse(text);
+          return String(obj.item_id || obj.id || obj.code || text).trim();
+        } catch (e) {}
+      }
+
+      if (text.startsWith("http://") || text.startsWith("https://")) {
+        try {
+          const url = new URL(text);
+          const idParam = url.searchParams.get("id") || url.searchParams.get("item");
+          if (idParam) return idParam.trim();
+          const parts = url.pathname.split("/").filter(Boolean);
+          if (parts.length > 0) return parts[parts.length - 1].trim();
+        } catch (e) {}
+      }
+
+      return text;
+    }
+
+    async function stopScannerSafe() {
+      if (!isRunning) return;
+      try {
+        await html5QrCode.stop();
+        await html5QrCode.clear();
+      } catch (e) {}
+      isRunning = false;
+      btnStart.disabled = false;
+      btnStop.disabled = true;
+    }
+
+    async function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (decodedText === lastCode && now - lastTime < 1500) return;
+
+      lastCode = decodedText;
+      lastTime = now;
+
+      const itemId = extractItemId(decodedText);
+      if (!itemId) return;
+
+      latestItemId = itemId;
+      itemIdEl.textContent = itemId;
+      btnCopy.disabled = false;
+
+      const li = document.createElement("li");
+      const timeStr = new Date().toLocaleTimeString("ja-JP", { hour12: false });
+      li.innerHTML = `<span>${itemId}</span><span class="time">${timeStr}</span>`;
+      historyList.prepend(li);
+      while (historyList.children.length > 10) {
+        historyList.removeChild(historyList.lastChild);
+      }
+
+      await stopScannerSafe();
+
+      if (safeReturnUrl) {
+        statusEl.textContent = "読み取り完了。元の画面へ戻ります...";
+        const targetUrl = buildReturnUrl(itemId);
+        setTimeout(() => {
+          location.href = targetUrl;
+        }, 300);
+      } else {
+        statusEl.textContent = "読み取り完了（戻り先未指定。コピーして利用できます）";
+      }
+    }
+
+    btnStart.addEventListener("click", async () => {
+      if (isRunning) return;
+      statusEl.textContent = "";
+      try {
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          onScanSuccess
+        );
+        isRunning = true;
+        btnStart.disabled = true;
+        btnStop.disabled = false;
+      } catch (err) {
+        alert("カメラの起動に失敗しました。HTTPS環境で開き、カメラの許可を確認してください。\n" + err);
+      }
+    });
+
+    btnStop.addEventListener("click", async () => {
+      await stopScannerSafe();
+      statusEl.textContent = "停止しました";
+    });
+
+    btnCopy.addEventListener("click", async () => {
+      const text = latestItemId || itemIdEl.textContent;
+      if (!text || text === "---") return;
+      try {
+        await navigator.clipboard.writeText(text);
+        btnCopy.textContent = "コピー済";
+        setTimeout(() => { btnCopy.textContent = "コピー"; }, 1200);
+      } catch (err) {
+        alert("コピーに失敗しました");
+      }
+    });
+
+    btnReturn.addEventListener("click", async () => {
+      await stopScannerSafe();
+      const id = (latestItemId || itemIdEl.textContent || "").trim();
+      location.href = buildReturnUrl(id);
+    });
+  </script>
+</body>
+</html>
+```[cite: 1, 2, 3]
